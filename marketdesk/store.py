@@ -163,6 +163,35 @@ CREATE TABLE requests(
     recorded INTEGER NOT NULL,
     PRIMARY KEY(person,request)
 );
+CREATE TABLE assists(
+    code TEXT PRIMARY KEY,
+    owner TEXT NOT NULL REFERENCES people(code),
+    case_id TEXT NOT NULL REFERENCES cases(code),
+    certificate TEXT NOT NULL REFERENCES certificates(code),
+    office TEXT NOT NULL REFERENCES offices(code),
+    purpose TEXT NOT NULL,
+    categories TEXT NOT NULL,
+    issued INTEGER NOT NULL,
+    expires INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('open','used','withdrawn')),
+    withdrawn INTEGER,
+    close_reason TEXT
+);
+CREATE INDEX assist_office ON assists(office,state,code);
+CREATE TABLE assist_checks(
+    seq INTEGER PRIMARY KEY,
+    assist TEXT NOT NULL UNIQUE REFERENCES assists(code),
+    certificate TEXT NOT NULL REFERENCES certificates(code),
+    office TEXT NOT NULL REFERENCES offices(code),
+    operator TEXT NOT NULL REFERENCES people(code),
+    purpose TEXT NOT NULL,
+    categories TEXT NOT NULL,
+    verdict TEXT NOT NULL,
+    checked INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    signature TEXT NOT NULL
+);
+CREATE INDEX assist_check_office ON assist_checks(office,seq);
 CREATE TRIGGER immutable_finding_update BEFORE UPDATE ON findings
 BEGIN SELECT RAISE(ABORT,'immutable'); END;
 CREATE TRIGGER immutable_finding_delete BEFORE DELETE ON findings
@@ -174,6 +203,10 @@ BEGIN SELECT RAISE(ABORT,'immutable'); END;
 CREATE TRIGGER immutable_audit_update BEFORE UPDATE ON audit
 BEGIN SELECT RAISE(ABORT,'immutable'); END;
 CREATE TRIGGER immutable_audit_delete BEFORE DELETE ON audit
+BEGIN SELECT RAISE(ABORT,'immutable'); END;
+CREATE TRIGGER immutable_assist_check_update BEFORE UPDATE ON assist_checks
+BEGIN SELECT RAISE(ABORT,'immutable'); END;
+CREATE TRIGGER immutable_assist_check_delete BEFORE DELETE ON assist_checks
 BEGIN SELECT RAISE(ABORT,'immutable'); END;
 """
 

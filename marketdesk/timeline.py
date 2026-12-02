@@ -9,6 +9,7 @@ from .views import case_access
 MATERIAL_EVENTS = {
     "material_attached", "permission_granted", "permission_ended",
     "material_disclosed", "finding_entered", "review_returned",
+    "assist_granted", "assist_withdrawn", "assist_ended", "assist_checked",
 }
 EVENTS = MATERIAL_EVENTS | {"consultation_claimed", "case_closed", "case_reopened", "certificate_issued"}
 
@@ -31,7 +32,8 @@ def query_policy(db, who, row):
 def visible_details(who, details):
     if who.role == "coordinator":
         return {field: details[field] for field in
-                ("category", "revision", "cycle", "previous_cycle", "covered", "result", "expires")
+                ("category", "revision", "cycle", "previous_cycle", "covered", "result", "expires",
+                 "purpose", "categories", "conclusion")
                 if field in details}
     return details
 

@@ -127,8 +127,8 @@ def options():
     claim = modes.add_parser("claim-card", help="从本机卡片认领一次咨询")
     claim.add_argument("request")
     claim.add_argument("card", type=Path)
-    transfer = modes.add_parser("save-evidence", help="将签章核验文件写入独占路径")
-    transfer.add_argument("action", choices=("view-certificate", "export-audit"))
+    transfer = modes.add_parser("save-evidence", help="将签章核验或助办查验文件写入独占路径")
+    transfer.add_argument("action", choices=("view-certificate", "export-audit", "assist-check"))
     transfer.add_argument("request")
     transfer.add_argument("document", type=Path)
     transfer.add_argument("output", type=Path)
@@ -193,13 +193,20 @@ def terminal(args):
         if args.output.exists() or args.output.is_symlink():
             refuse("file_exists", "证据输出已经存在", 409)
         query = files.read_document(args.document, maximum=REQUEST_LIMIT)
-        result = client.call(args.action, args.request, query)
-        if args.action == "view-certificate":
-            fields(result, ("payload", "signature", "status"))
-            wire = {"payload": result["payload"], "signature": result["signature"]}
+        if args.action == "assist-check":
+            fields(query, ("assist", "purpose"), ("categories",))
+            result = client.call("assist-check", args.request, query)
+            fields(result, ("result", "signature"))
+            wire = {"assist": query["assist"], "purpose": query["purpose"],
+                    "result": result["result"], "signature": result["signature"]}
         else:
-            fields(result, ("bundle", "signature"))
-            wire = result
+            result = client.call(args.action, args.request, query)
+            if args.action == "view-certificate":
+                fields(result, ("payload", "signature", "status"))
+                wire = {"payload": result["payload"], "signature": result["signature"]}
+            else:
+                fields(result, ("bundle", "signature"))
+                wire = result
         path = files.write_document(args.output, wire)
         return {"action": args.action, "path": str(path)}
     if args.mode == "call":

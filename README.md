@@ -15,7 +15,7 @@ python3 -m marketdesk create-key
 python3 -m marketdesk serve
 ```
 
-演示使用合成登记，通过真实回环接口完成匿名认领、三类核验、签章、图纸补正和第二轮签章，并核对旧凭据。临时数据会随演示结束清理。服务默认只监听 `127.0.0.1:8071`。用 `--db` 与 `--key` 分别指定数据库和签章文件。服务信任本机管理员、系统时钟和独占文件，生产部署的实名审核和纸质原件核验由已获授权的现场流程承担。
+演示使用合成登记，通过真实回环接口完成匿名认领、三类核验、签章、图纸补正和第二轮签章，并由两个合成助办点核对按类别查验、撤回与结果复核。临时数据会随演示结束清理。服务默认只监听 `127.0.0.1:8071`。用 `--db` 与 `--key` 分别指定数据库和签章文件。服务信任本机管理员、系统时钟和独占文件，生产部署的实名审核和纸质原件核验由已获授权的现场流程承担。
 
 管理员用 `import-registry` 导入权限为 `0600` 的 UTF-8 JSON。对象可含 `offices` 和 `people` 两组数组，每组至多 80 项。任何登记错误会使整份导入回滚。
 
@@ -24,7 +24,7 @@ python3 -m marketdesk serve
 | 机构 | `code`、`name`、`area` |
 | 人员 | `code`、`name`、`role`、初始 `password`，工作人员另含 `office` |
 
-岗位含居民 `resident`、接访人员 `stall`、协调员 `coordinator`、审计员 `auditor`，四类核验员岗位分别为 `registrar`、`surveyor`、`design_reader`、`safety_reader`。每位核验员只能承担一个材料类别。居民不属于机构，只有同服务片区的核验机构和案件归属机构可形成授权。内部标识为 3 至 64 位小写字符，首位为英文字母。
+岗位含居民 `resident`、接访人员 `stall`、协调员 `coordinator`、审计员 `auditor`，四类核验员岗位分别为 `registrar`、`surveyor`、`design_reader`、`safety_reader`。每位核验员只能承担一个材料类别。居民不属于机构，只有同服务片区的核验机构和案件归属机构可形成授权。助办点由登记在该机构的 `stall` 经办人承担；只有同片区且至少有一名在册经办人的机构可作为助办点。内部标识为 3 至 64 位小写字符，首位为英文字母。
 
 用 `set-status` 停用或恢复登记人和机构，用 `reset-password` 在本机终端重置口令。停用时旧会话和受影响的待用披露权限会终止，重新启用后须重新登录和授权。已签结论仍可查证。`clean` 清理过期的登录失败记录和授权。`registry-report` 查看指定机构的账号与暂停影响，用 JSON 文件传入 `office`，人员报告另支持 `active_only`、`limit` 和 `after`。
 
@@ -45,6 +45,14 @@ python3 -m marketdesk serve
 
 居民替换一项材料后，只终止该项旧版本的待用权限。其他类别已有结论保持有效。形成签章后需先开始一轮补正，之前签过的凭据保留原内容并显示历史状态。协调员不能读取摘要，审计可以按本机构参与过的事实查看事件或核对签章片段。
 
+## 助办点查验
+
+居民可为一份当前有效的已出具凭据授予助办许可：指定同片区、登记在案的助办点、查验用途（`eligibility`、`subsidy`、`housing`、`service`）、允许查看的材料类别和最长 72 小时的有效期。凭据失效、申请归档或开始新一轮补正、材料换版，以及助办点被停用，都会终止待用许可。居民可在查验前撤回。
+
+助办点经办人以自己的身份查验，须最近重新核验口令。`assist-check` 只返回许可内的类别、`verified` 结论和当次状态，不含内部案件号、材料摘要或未批准类别。首次结果按提交当时冻结并签名；同一许可再次查验原样返回该结果，不按现时状态重算，改换类别、用途或使用其他助办点均被拒绝。`view-assist` 与 `list-assists` 也受同一受众和用途限制。
+
+助办点可把 `{assist, purpose, result, signature}` 交回 `verify-assist`，按冻结的状态和披露内容复核，而不持续读取现时状态；终端用 `save-evidence assist-check` 将该文件写入独占路径。已核验的旧凭据仍可在原登记员入口用 `view-certificate` 查证内容。
+
 ## 接口约定
 
 本机回环 API 接收 UTF-8 JSON。POST `/v1/session` 提交 `code` 和 `password`，后续在 Bearer 请求头中带会话凭据。POST `/v1/recheck` 接收 `password`，POST `/v1/change-password` 接收 `previous` 和 `new`。所有日常办理统一 POST `/v1/call`，顶层含 `action`、`request` 和 `body`。成功在 `data` 中返回，失败在 `error` 中返回稳定代码和值。已生效的写入可由同一身份使用原请求编号及原内容取得原结果。授权打开等敏感读取会重新验证当前权限，历史成功结果不重新授予敏感读取权。所有时间为 UTC Unix 秒，期限采用左闭右开区间。
@@ -64,6 +72,12 @@ python3 -m marketdesk serve
 | `close-case`、`reopen-case` | `case`、`version` |
 | `issue-certificate` | `case`、`version`、`certificate` |
 | `view-certificate` | `certificate` |
+| `grant-assist` | `case`、`certificate`、`assist`、`office`、`purpose`、`categories`、`expires` |
+| `revoke-assist` | `assist` |
+| `view-assist` | `assist`，助办点另需本许可的 `purpose` |
+| `list-assists` | 可选 `after`、`limit` |
+| `assist-check` | `assist`、`purpose`，可选本许可内的 `categories` |
+| `verify-assist` | `assist`、`purpose`、`result`、`signature` |
 | `view-case` | `case` |
 | `case-timeline` | `case`，可选 `kind`、`category`、`after`、`limit` |
 | `compare-cycles` | `case`、`from_cycle`、`to_cycle` |
@@ -76,4 +90,4 @@ python3 -m marketdesk serve
 
 ## 离线复核
 
-`inspect` 校验审计链、材料序列、授权事实和签过的凭据引用。`archive` 将活动数据复制到一个新的独占 SQLite 文件，校验通过才公开副本路径。`inspect-archive` 用原签章配置复核副本，不把副本当活动服务。审计导出受本机构权限和所选开始、结束时间限制，最长 31 天，每份最多 180 项，可用 `verify-export` 对照仍持有的审计记录。签章密钥只由登记方保管。
+`inspect` 校验审计链、材料序列、授权事实、助办查验记录和签过的凭据引用。`archive` 将活动数据复制到一个新的独占 SQLite 文件，校验通过才公开副本路径。`inspect-archive` 用原签章配置复核副本，不把副本当活动服务。审计导出受本机构权限和所选开始、结束时间限制，最长 31 天，每份最多 180 项，可用 `verify-export` 对照仍持有的审计记录。签章密钥只由登记方保管。

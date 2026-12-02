@@ -66,6 +66,31 @@ class Terminal(Scenario):
         self.assertEqual(run(own, "claim-card", "claim-latest", str(replacement)), accepted)
         self.error("file_exists", run, host, "print-card", "no-overwrite", CASE, "rebuild", str(original))
 
+    def test_terminal_saves_and_reviews_a_scoped_assist_result(self):
+        self.certified()
+        self.handoff(categories=["household", "drawing"])
+        _, clerk = self.actual_session("assist-a")
+        session = self.root / "assist.session"
+        files.write_document(session, clerk.record())
+        query, saved = self.root / "assist-query.json", self.root / "assist-result.json"
+        files.write_document(query, {"assist": "assist-permit", "purpose": "subsidy",
+                                     "categories": ["household"]})
+        parser = terminal.options()
+
+        def run(*arguments):
+            args = parser.parse_args(["--port", str(self.port), "--session", str(session), *arguments])
+            return terminal.terminal(args)
+
+        result = run("save-evidence", "assist-check", "terminal-assist", str(query), str(saved))
+        self.assertEqual(result["action"], "assist-check")
+        self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+        wire = files.read_document(saved)
+        self.assertEqual(wire["result"]["categories"], ["household"])
+        self.assertNotIn(CASE, str(wire))
+        self.assertEqual(run("call", "verify-assist", "terminal-review", str(saved))["valid"], True)
+        self.error("file_exists", run, "save-evidence", "assist-check", "terminal-assist",
+                   str(query), str(saved))
+
     def test_protocol_rejects_malformed_json_and_foreign_hosts(self):
         checks = [
             (self.wire("POST", "/v1/session", b'{"code":"a","code":"b"}'), 400, "json"),

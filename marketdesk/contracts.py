@@ -24,6 +24,11 @@ ROLE_CATEGORY = {
 STAFF_ROLES = frozenset({"stall", "coordinator", "auditor", *ROLE_CATEGORY})
 
 
+def assist_staff(role):
+    """登记在案的助办点经办岗位，与接访人员同为机构岗位。"""
+    return role == "stall"
+
+
 class Refusal(Exception):
     """面向操作者的错误及稳定错误标识。"""
 

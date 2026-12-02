@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import json
 import time
 
-from . import audit, certificates, consultations, export, identity, integrity, materials, registry_report, review, timeline, views, workload
+from . import audit, assist, certificates, consultations, export, identity, integrity, materials, registry_report, review, timeline, views, workload
 from .contracts import canonical, fields, fingerprint, identifier, integer, refuse, stale, unauthenticated
 
 
@@ -40,6 +40,12 @@ ACTIONS = {
     "issue-certificate": Action(certificates.release, True, True, True),
     "view-certificate": Action(certificates.visible, False),
     "list-certificates": Action(certificates.history, False),
+    "grant-assist": Action(assist.grant, True, True),
+    "revoke-assist": Action(assist.revoke, True, True),
+    "view-assist": Action(assist.query, False),
+    "list-assists": Action(assist.listing, False),
+    "assist-check": Action(assist.perform, True, True, True),
+    "verify-assist": Action(assist.verify, False, key=True),
     "view-case": Action(views.one, False),
     "case-timeline": Action(timeline.list_events, False),
     "compare-cycles": Action(timeline.cycle_comparison, False),
@@ -131,21 +137,27 @@ class Desk:
         with self.store.transaction(write=True) as db:
             now = self.at()
             result = identity.toggle(db, now, kind, code, enabled)
-            affected = []
+            affected, ended = [], []
             if result["changed"] and not enabled:
                 if kind == "office":
                     condition = "office=? OR case_id IN (SELECT code FROM cases WHERE office=?)"
+                    ended = assist.withdraw_matching(
+                        db, now, "office=? OR case_id IN (SELECT code FROM cases WHERE office=?)",
+                        (code, code), "registry_disabled",
+                    )
                 else:
                     condition = "reviewer=? OR owner=?"
+                    ended = assist.withdraw_matching(db, now, "owner=?", (code,), "registry_disabled")
                 affected = materials.withdraw_matching(db, now, condition, (code, code), "registry_disabled")
-            return result | {"ended_permissions": affected}
+            return result | {"ended_permissions": affected, "ended_assists": ended}
 
     def clean(self):
         with self.store.transaction(write=True) as db:
             now = self.at()
-            return identity.clean(db, now) | {"expired_permissions": materials.withdraw_matching(
-                db, now, "expires<=?", (now,), "expired",
-            )}
+            return identity.clean(db, now) | {
+                "expired_permissions": materials.withdraw_matching(db, now, "expires<=?", (now,), "expired"),
+                "expired_assists": assist.withdraw_matching(db, now, "expires<=?", (now,), "expired"),
+            }
 
     def inspect(self):
         with self.store.transaction() as db:

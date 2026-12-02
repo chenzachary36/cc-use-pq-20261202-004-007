@@ -1,6 +1,6 @@
 """维护当前材料版本、用途和按项撤回的关系。"""
 
-from . import audit, identity
+from . import assist, audit, identity
 from .contracts import CHECKLISTS, category, digest, fields, forbidden, identifier, missing, revision, stale
 
 
@@ -86,6 +86,7 @@ def attach(db, who, now, data):
         db.execute("UPDATE material SET retired=? WHERE case_id=? AND category=? AND revision=?",
                    (now, row["code"], kind, prior["revision"]))
     revoked = withdraw_matching(db, now, "case_id=? AND category=?", (row["code"], kind), "material_replaced")
+    assist.withdraw_matching(db, now, "case_id=?", (row["code"],), "material_replaced")
     db.execute(
         "INSERT INTO material(case_id,category,revision,digest,deposited) VALUES(?,?,?,?,?)",
         (row["code"], kind, next_revision, hashed, now),
@@ -106,6 +107,7 @@ def dispose(db, who, now, data):
     if row["state"] == "closed":
         stale("case_closed", "申请已关闭")
     withdraw_matching(db, now, "case_id=?", (row["code"],), "case_closed")
+    assist.withdraw_matching(db, now, "case_id=?", (row["code"],), "case_closed")
     db.execute("UPDATE cases SET state='closed',version=version+1,changed=? WHERE code=?", (now, row["code"]))
     audit.log(db, now, who.code, "case_closed", row["code"], cid=row["code"], offices=(row["office"],),
               detail={"cycle": row["cycle"]})
@@ -121,6 +123,7 @@ def reopen(db, who, now, data):
     if row["state"] != "certified":
         stale("no_certificate_cycle", "只有已入证的申请可开始新一轮核验")
     identity.office(db, row["office"])
+    assist.withdraw_matching(db, now, "case_id=?", (row["code"],), "case_reopened")
     db.execute(
         "UPDATE cases SET state='collecting',cycle=cycle+1,version=version+1,changed=? WHERE code=?",
         (now, row["code"]),

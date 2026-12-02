@@ -2,7 +2,7 @@
 
 import json
 
-from . import audit, certificates, consultations, identity, materials
+from . import assist, audit, certificates, consultations, identity, materials
 from .contracts import CHECKLISTS, HEX
 
 
@@ -48,6 +48,32 @@ def scan_cases(db, key):
                 yield "case_certificate", row["code"]
 
 
+def scan_assists(db, key):
+    for row in db.execute("SELECT * FROM assists ORDER BY code"):
+        parent = materials.case(db, row["case_id"])
+        certificate = db.execute("SELECT * FROM certificates WHERE code=?", (row["certificate"],)).fetchone()
+        if row["owner"] != parent["owner"]:
+            yield "assist_subject", row["code"]
+        if certificate is None or certificate["case_id"] != parent["code"]:
+            yield "assist_certificate", row["code"]
+        checked = db.execute("SELECT * FROM assist_checks WHERE assist=?", (row["code"],)).fetchone()
+        if (row["state"] == "used") != bool(checked):
+            yield "assist_consumption", row["code"]
+        if checked:
+            try:
+                body = json.loads(checked["payload"])
+                valid = (assist.sign(key, body) == checked["signature"]
+                         and body["assist"] == row["code"]
+                         and checked["certificate"] == row["certificate"]
+                         and checked["purpose"] == row["purpose"]
+                         and json.loads(checked["categories"]) == body["categories"]
+                         and set(body["categories"]) <= set(json.loads(row["categories"])))
+            except (KeyError, ValueError, TypeError):
+                valid = False
+            if not valid:
+                yield "assist_evidence", row["code"]
+
+
 def scan_certificates(db, key):
     for row in db.execute("SELECT * FROM certificates ORDER BY seq"):
         try:
@@ -85,7 +111,7 @@ def inspect(db, key):
     failures = []
     checks = () if not physical or not references else (
         scan_cases(db, key), scan_card_updates(db), scan_versions(db),
-        scan_permits(db), scan_certificates(db, key),
+        scan_permits(db), scan_certificates(db, key), scan_assists(db, key),
     )
     for section in checks:
         for check, identifier in section:

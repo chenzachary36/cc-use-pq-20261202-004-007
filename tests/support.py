@@ -47,6 +47,9 @@ class Scenario(unittest.TestCase):
             ("neighbor-audit", "auditor", "neighbor-stall"),
             ("neighbor-coordinator", "coordinator", "neighbor-stall"),
             ("neighbor-clerk", "stall", "neighbor-stall"),
+            ("assist-a", "stall", "demo-stall"),
+            ("assist-b", "stall", "second-stall"),
+            ("assist-outsider", "stall", "neighbor-stall"),
             ("drawing-auditor", "auditor", "demo-drawing"),
         ]
         for code, role, unit in members:
@@ -135,3 +138,22 @@ class Scenario(unittest.TestCase):
         return self.action("desk-coordinator", "issue-certificate", {
             "case": CASE, "version": self.state()["version"], "certificate": certificate,
         })
+
+    def certified(self):
+        self.claim()
+        for kind, actor in (("household", "house-reviewer"), ("drawing", "drawing-reviewer"),
+                            ("safety", "safety-reviewer")):
+            self.complete(kind, actor)
+        return self.release()
+
+    def handoff(self, office="demo-stall", purpose="subsidy", categories=None, permit="assist-permit",
+                certificate="cert-first", expires=None, cid=CASE):
+        return self.action("resident-alpha", "grant-assist", {
+            "case": cid, "certificate": certificate, "assist": permit, "office": office,
+            "purpose": purpose, "categories": categories or ["household", "drawing"],
+            "expires": expires or self.clock() + 3600,
+        })
+
+    def assist_check(self, who="assist-a", purpose="subsidy", categories=None, permit="assist-permit"):
+        return self.action(who, "assist-check",
+                           {"assist": permit, "purpose": purpose, "categories": categories or ["household"]})

@@ -21,6 +21,8 @@ def fixture():
         ("demo-drawing", "合成图纸核验点", "demo-area"),
         ("demo-safety", "合成结构核验点", "demo-area"),
         ("demo-survey", "合成地点核验点", "demo-area"),
+        ("demo-assist", "合成助办点", "demo-area"),
+        ("demo-assist-2", "合成第二助办点", "demo-area"),
     ]
     members = [
         ("desk-clerk", "demo-stall", "stall"),
@@ -30,6 +32,8 @@ def fixture():
         ("drawing-reviewer", "demo-drawing", "design_reader"),
         ("safety-reviewer", "demo-safety", "safety_reader"),
         ("site-reviewer", "demo-survey", "surveyor"),
+        ("assist-clerk", "demo-assist", "stall"),
+        ("assist-clerk-2", "demo-assist-2", "stall"),
         ("resident-alpha", None, "resident"),
     ]
     return {
@@ -102,10 +106,52 @@ def run_workflow(desk, clients, now):
     else:
         raise RuntimeError("跨类别读取了未授权材料")
     audits = auditor.call("view-audit", "report-audit", {"limit": 100})
+    handoff = owner.call("grant-assist", "grant-assist-first", {
+        "case": consumed["case"], "certificate": second["payload"]["certificate"],
+        "assist": "assist-permit", "office": "demo-assist", "purpose": "subsidy",
+        "categories": ["drawing", "household"], "expires": now + 1800,
+    })
+    ensure(handoff["state"] == "open", "居民未能授予助办查验许可")
+    first = clients["assist-clerk"].call("assist-check", "assist-check-first", {
+        "assist": "assist-permit", "purpose": "subsidy", "categories": ["drawing"],
+    })
+    ensure(first["result"]["categories"] == ["drawing"] and "digest" not in str(first),
+           "助办点看到未批准类别或摘要")
+    retry = clients["assist-clerk"].call("assist-check", "assist-check-first", {
+        "assist": "assist-permit", "purpose": "subsidy", "categories": ["drawing"],
+    })
+    ensure(retry == first, "助办点重试未保持原结果")
+    review = clients["assist-clerk"].call("verify-assist", "assist-review-first", {
+        "assist": "assist-permit", "purpose": "subsidy",
+        "result": first["result"], "signature": first["signature"],
+    })
+    ensure(review["valid"], "助办点无法复核已得结果")
+    try:
+        clients["assist-clerk-2"].call("assist-check", "assist-other-point", {
+            "assist": "assist-permit", "purpose": "subsidy",
+        })
+    except Refusal as err:
+        ensure(err.code == "not_found", "异点试查结果不符")
+    else:
+        raise RuntimeError("其他助办点读取了未经授予的凭据")
+    owner.call("grant-assist", "grant-assist-second", {
+        "case": consumed["case"], "certificate": second["payload"]["certificate"],
+        "assist": "assist-permit-next", "office": "demo-assist", "purpose": "housing",
+        "categories": ["safety"], "expires": now + 1800,
+    })
+    owner.call("revoke-assist", "withdraw-assist", {"assist": "assist-permit-next"})
+    try:
+        clients["assist-clerk"].call("assist-check", "assist-check-withdrawn", {
+            "assist": "assist-permit-next", "purpose": "housing",
+        })
+    except Refusal as err:
+        ensure(err.code == "assist_unavailable", "撤回后仍能查验")
+    else:
+        raise RuntimeError("撤回后仍取得了查验结果")
     final = desk.inspect()
     ensure(final["ok"] and desk.verify(second)["status"] == "current", "业务状态或审计链核对失败")
-    return {"case": consumed["case"], "current": second["payload"], "old": desk.verify(issue), "integrity": final,
-            "visible_audit_entries": len(audits["items"])}
+    return {"case": consumed["case"], "current": second["payload"], "old": desk.verify(issue),
+            "assist": review, "integrity": final, "visible_audit_entries": len(audits["items"])}
 
 
 def run():
